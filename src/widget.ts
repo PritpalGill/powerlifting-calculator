@@ -84,9 +84,13 @@ export type WidgetOptions = {
 const FORMULAS: Formula[] = ["ipfgl", "dots", "wilks"];
 const INCREMENTS: Record<Unit, number[]> = { kg: [2.5, 0.5], lb: [5, 1] };
 const DEFAULT_ATTRIBUTION_URL = "https://brolic.app/tools/powerlifting-calculator/";
+/** How long typing must pause before the status line speaks the new result. */
+const ANNOUNCE_DELAY_MS = 700;
 
 type Entry = { text: string; unit: Unit };
 type Field = "bodyweight" | "result" | "rivalBodyweight" | "rivalResult";
+/** Which part of the calculator a change came from, and so what to announce. */
+type Change = "scores" | "pass";
 
 let instances = 0;
 
@@ -154,6 +158,9 @@ export function mountPowerliftingCalculator(root: HTMLElement, options: WidgetOp
     Number(value.toFixed(2)).toLocaleString(locale, { maximumFractionDigits: 2 });
   const formatCoefficient = (value: number, digits: number) =>
     value.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+  // "IPF GL 83.06, DOTS 405.05, Wilks 400.50", joined the way the locale lists values.
+  const listFormat = new Intl.ListFormat(locale, { type: "unit", style: "short" });
+  const formatList = (items: string[]) => listFormat.format(items);
   const message = (error: Error) => text.errors[error.message] ?? error.message;
   const state = {
     unit: options.unit === "lb" ? "lb" as Unit : "kg" as Unit,
@@ -186,25 +193,27 @@ export function mountPowerliftingCalculator(root: HTMLElement, options: WidgetOp
   );
 
   // Segmented controls ------------------------------------------------------
+  // Each is a radio group drawn as segments. The radio itself is transparent
+  // and covers its whole segment, so the segment is the tap target and the
+  // radio carries the selected background and the focus ring.
   const segmentUpdaters: (() => void)[] = [];
   function segmented<T extends string>(
     key: string, label: string, values: { value: T; label: string }[], read: () => T, write: (value: T) => void,
   ) {
-    const group = element("div", "plc-segment");
-    const labelId = `${id}-${key}`;
-    const legend = element("span", "plc-label", label);
-    legend.id = labelId;
-    const buttons = element("div", "plc-segment-buttons");
-    buttons.setAttribute("role", "group");
-    buttons.setAttribute("aria-labelledby", labelId);
+    const group = element("fieldset", "plc-segment");
+    const options = element("div", "plc-segment-options");
     for (const option of values) {
-      const button = element("button", undefined, option.label);
-      button.type = "button";
-      button.addEventListener("click", () => { write(option.value); update(); });
-      add(buttons, button);
-      segmentUpdaters.push(() => button.setAttribute("aria-pressed", String(read() === option.value)));
+      const segment = element("label", "plc-segment-option");
+      const radio = element("input");
+      radio.type = "radio";
+      radio.name = `${id}-${key}`;
+      radio.value = option.value;
+      radio.addEventListener("change", () => { write(option.value); update("scores"); });
+      add(segment, radio, element("span", undefined, option.label));
+      add(options, segment);
+      segmentUpdaters.push(() => { radio.checked = read() === option.value; });
     }
-    add(group, legend, buttons);
+    add(group, element("legend", "plc-label", label), options);
     return group;
   }
 
@@ -221,7 +230,7 @@ export function mountPowerliftingCalculator(root: HTMLElement, options: WidgetOp
     input.step = "any";
     input.addEventListener("input", () => {
       entries[field] = { text: input.value, unit: state.unit };
-      update();
+      update(field === "rivalBodyweight" || field === "rivalResult" ? "pass" : "scores");
     });
     add(label, caption, input);
     inputs[field] = input;
@@ -236,7 +245,7 @@ export function mountPowerliftingCalculator(root: HTMLElement, options: WidgetOp
     const control = element("select", "plc-input");
     control.addEventListener("change", () => {
       const chosen = values().find((option) => String(option.value) === control.value);
-      if (chosen) { write(chosen.value); update(); }
+      if (chosen) { write(chosen.value); update("pass"); }
     });
     add(wrapper, element("span", "plc-label", label), control);
     const refresh = () => {
@@ -270,7 +279,6 @@ export function mountPowerliftingCalculator(root: HTMLElement, options: WidgetOp
 
   // Scores --------------------------------------------------------------------
   const scoresRow = element("div", "plc-scores");
-  scoresRow.setAttribute("aria-live", "polite");
   const scoreCells = {} as Record<Formula, { value: HTMLSpanElement; meta: HTMLSpanElement }>;
   for (const formula of FORMULAS) {
     const cell = element("div", "plc-score");
@@ -296,10 +304,14 @@ export function mountPowerliftingCalculator(root: HTMLElement, options: WidgetOp
   const passGrid = element("div", "plc-grid");
   add(passGrid, formulaSelect.wrapper, incrementSelect.wrapper, numberField("rivalBodyweight"), numberField("rivalResult"));
   const passResult = element("p", "plc-pass-result");
-  passResult.setAttribute("aria-live", "polite");
   add(pass, passTitle, passGrid, passResult);
 
-  add(container, head, controls, scoresRow, notes, pass);
+  // Screen readers hear one short sentence once typing pauses, rather than
+  // every score and the pass result on every keystroke; see announce().
+  const status = element("div", "plc-status");
+  status.setAttribute("role", "status");
+
+  add(container, head, controls, scoresRow, notes, pass, status);
 
   if (options.attribution !== false) {
     const foot = element("p", "plc-foot");
@@ -324,7 +336,12 @@ export function mountPowerliftingCalculator(root: HTMLElement, options: WidgetOp
     try { return score(formula, input); } catch (error) { return error as Error; }
   }
 
-  function update() {
+  /**
+   * Fill in every label and result. After a change, announce the scores (or,
+   * for a change in the "total to pass" section, its result); nothing is
+   * announced on load.
+   */
+  function update(change?: Change) {
     for (const refresh of segmentUpdaters) refresh();
     formulaSelect.refresh();
     incrementSelect.refresh();
@@ -341,6 +358,7 @@ export function mountPowerliftingCalculator(root: HTMLElement, options: WidgetOp
     }
 
     const messages = new Set<string>();
+    const spoken: string[] = [];
     const input = scoreInput(entries.bodyweight, entries.result);
     for (const formula of FORMULAS) {
       const result = tryScore(formula, input);
@@ -353,6 +371,7 @@ export function mountPowerliftingCalculator(root: HTMLElement, options: WidgetOp
       }
       cell.value.textContent = formatPoints(result.points);
       cell.meta.textContent = `× ${formatCoefficient(result.coefficient, formula === "ipfgl" ? 6 : 4)}`;
+      spoken.push(`${FORMULA_NAMES[formula]} ${formatPoints(result.points)}`);
       if (result.bodyweightWasClamped)
         messages.add(fill(text.clamped, { formula: FORMULA_NAMES[formula], weight: formatWeight(result.formulaWeightKg) }));
     }
@@ -360,12 +379,18 @@ export function mountPowerliftingCalculator(root: HTMLElement, options: WidgetOp
     else if (state.equipment === "equipped") messages.add(text.equippedNote);
     notes.replaceChildren(...[...messages].map((message) => element("li", undefined, message)));
 
+    const passSentence = updatePass(bench);
+    if (change) announce(change === "pass" ? passSentence : formatList(spoken));
+  }
+
+  /** Fill in the "total to pass" section; returns its result, or "" when there is none. */
+  function updatePass(bench: boolean) {
     passTitle.textContent = bench ? text.passTitleBench : text.passTitleTotal;
     const formula = state.passFormula;
     const rival = tryScore(formula, scoreInput(entries.rivalBodyweight, entries.rivalResult));
     if (rival instanceof Error) {
       passResult.textContent = fill(bench ? text.compareBench : text.compareTotal, { message: message(rival) });
-      return;
+      return "";
     }
     const bodyweightKg = toKg(entries.bodyweight);
     try {
@@ -383,13 +408,31 @@ export function mountPowerliftingCalculator(root: HTMLElement, options: WidgetOp
         rivalPoints: formatPoints(rival.points),
       }).split("{result}");
       passResult.replaceChildren(before, strong, after);
+      return passResult.textContent ?? "";
     } catch (error) {
       passResult.textContent = message(error as Error);
+      return "";
     }
+  }
+
+  /**
+   * Put a sentence in the status line once changes pause for ANNOUNCE_DELAY_MS,
+   * so a screen reader speaks the result of what was typed, not each keystroke.
+   * An empty sentence (no result yet) clears the line straight away.
+   */
+  let announceTimer: ReturnType<typeof setTimeout> | undefined;
+  function announce(sentence: string) {
+    clearTimeout(announceTimer);
+    if (!sentence) status.textContent = "";
+    else if (sentence !== status.textContent)
+      announceTimer = setTimeout(() => { status.textContent = sentence; }, ANNOUNCE_DELAY_MS);
   }
 
   update();
   return {
-    destroy() { root.replaceChildren(); },
+    destroy() {
+      clearTimeout(announceTimer);
+      root.replaceChildren();
+    },
   };
 }

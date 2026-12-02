@@ -71,22 +71,39 @@
 }
 .plc-field { display: block; min-width: 0; }
 
+/* At least 16px text, so iOS does not zoom the page when a field is focused;
+   min-height lets the field grow with larger text instead of clipping it. */
 .plc-input {
   display: block;
   width: 100%;
   min-width: 0;
-  height: 42px;
+  min-height: 42px;
   padding: 0 12px;
   border: 1px solid var(--plc-border-strong);
   border-radius: 8px;
   background: var(--plc-bg);
   color: var(--plc-fg);
   font: 600 1em var(--plc-mono);
+  font-size: max(1rem, 1em);
   font-variant-numeric: tabular-nums;
 }
 select.plc-input { font-family: var(--plc-font); }
 
-.plc-segment-buttons {
+/* Each either/or choice is a fieldset of radios drawn as segments. The legend
+   floats so it sits above the segments like the other fields' labels. */
+.plc-segment {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.plc-segment > legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+}
+.plc-segment-options {
+  clear: both;
   display: flex;
   gap: 2px;
   padding: 2px;
@@ -95,34 +112,63 @@ select.plc-input { font-family: var(--plc-font); }
   background: var(--plc-surface);
 }
 /* Labels in other languages run longer than "Equipped": the text gets most of
-   the button, shrinks a little in a narrow calculator, and a word too long for
+   the segment, shrinks a little in a narrow calculator, and a word too long for
    its half still breaks (hyphenated where the language allows) instead of
    spilling out. */
-.plc-segment-buttons button {
+.plc-segment-option {
+  position: relative;
   flex: 1;
+  display: grid;
+  place-items: center;
   min-width: 0;
   min-height: 36px;
   padding: 4px 2px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
   color: var(--plc-muted);
   font: 500 min(0.88em, 4.2cqi) var(--plc-font);
+  text-align: center;
   overflow-wrap: anywhere;
   hyphens: auto;
   cursor: pointer;
 }
-.plc-segment-buttons button[aria-pressed="true"] {
+/* The radio has no look of its own: it fills the segment, so the whole segment
+   is its tap target, and draws the selected segment and the focus ring. The
+   text sits above it. */
+.plc-segment-option input {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+}
+.plc-segment-option span {
+  position: relative;
+  pointer-events: none;
+}
+/* Selected: a raised segment with a border at 3:1 or more against the track,
+   and heavier, darker text, so the choice never rests on colour alone. */
+.plc-segment-option input:checked {
   background: var(--plc-bg);
+  box-shadow: inset 0 0 0 1px var(--plc-muted);
+}
+.plc-segment-option input:checked + span {
   color: var(--plc-fg);
   font-weight: 650;
-  box-shadow: inset 0 0 0 1px var(--plc-border-strong);
 }
 .plc-input:focus-visible,
-.plc-segment-buttons button:focus-visible,
+.plc-segment-option input:focus-visible,
 .plc-foot a:focus-visible {
   outline: 2px solid var(--plc-accent);
   outline-offset: 2px;
+}
+/* Forced colours drop the shadow and background above; outline the selected
+   segment with the system highlight instead. */
+@media (forced-colors: active) {
+  .plc-segment-option input:checked { border: 2px solid Highlight; }
 }
 
 .plc-scores {
@@ -184,3 +230,16 @@ select.plc-input { font-family: var(--plc-font); }
 
 .plc-foot { font-size: 0.8em; color: var(--plc-muted); }
 .plc-foot a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
+
+/* Read by screen readers, not shown; see announce() in widget.ts. */
+.plc-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

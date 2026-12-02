@@ -122,8 +122,9 @@ npm run verify   # typecheck, tests, build
 
 The tests check IPF GL against every example row in the IPF's own workbook and
 two published championship results, and DOTS and Wilks against values computed
-independently at 40-digit precision. They need Node 24 or later, which runs
-TypeScript tests directly.
+independently at 40-digit precision. The widget tests mount the calculator in
+jsdom and check its radio groups and what it announces to screen readers. They
+need Node 24 or later, which runs TypeScript tests directly.
 
 ## License
 

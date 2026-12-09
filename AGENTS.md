@@ -12,4 +12,5 @@ dependency-free TypeScript module, plus the embeddable calculator widget.
   picks them up from this repository.
 - Keep `src/scores.ts` free of runtime dependencies.
 - Run `npm run verify` (typecheck, tests, build) before opening a pull
-  request. Work on a branch and land through a pull request; the owner merges.
+  request. A change that touches only Markdown skips it, and CI skips it
+  too. Work on a branch and land through a pull request; the owner merges.

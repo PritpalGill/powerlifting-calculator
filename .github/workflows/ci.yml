@@ -1,9 +1,15 @@
 name: CI
 
+# A change that touches only Markdown skips this: typecheck, tests and build
+# do not read a .md file.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
   pull_request:
+    paths-ignore:
+      - "**.md"
 
 permissions:
   contents: read
